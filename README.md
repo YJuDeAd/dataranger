@@ -439,6 +439,45 @@ On DQ-Repair (250 synthetic instances, 6,600 incidents, 100 calibration and test
 
 These are benchmark numbers on synthetic data, not results from a production system. The full write-up, with language models as proposers, TPC-DS, drift, cost, the Hospital, Flights and Beers datasets, the limits of the guarantee and how to reproduce every table, is in [docs/benchmarks.md](https://github.com/akshaysharma1088/dataranger/blob/main/docs/benchmarks.md).
 
+## Cost and scale
+
+Measured locally on synthetic DuckDB payments tables (30 daily partitions, 5 segments), running each configuration 3 times in isolated child subprocesses and reporting medians. See [benchmarks/scale/](benchmarks/scale/README.md) to reproduce.
+
+- **Environment:** DataRanger `0.9.2` · DuckDB `2.0.0` · Python `3.12.14` · Windows 11 · Intel Core i5-12450H (12 logical CPUs) · 16 GB RAM (15.71 GB usable, 13.5 GB process RSS/commit guard).
+
+### Table size scaling (3 broken days across 30 days)
+
+| Target rows | Actual rows | Status | Median wall time | Median peak RSS | Auto-fixed |
+|---|---|---|---|---|---|
+| 1M | 1,001,667 | OK | 15.61 s | 485.8 MB | 3 / 3 |
+| 5M | 5,008,334 | OK | 79.17 s | 1,799.0 MB | 3 / 3 |
+| 10M | 10,016,667 | OK | 160.20 s | 3,430.9 MB | 3 / 3 |
+| 50M | 50,083,334 | OK | 1,593.74 s (~26.6 min) | 10,448.9 MB (~10.20 GB) | 3 / 3 |
+| 100M | 100,166,667 | OOM (commit/VMS guard > 13.5 GB) | 18.93 s (aborted) | 9,749.9 MB (13,878.9 MB commit) | — |
+
+On 16 GB RAM, **50M rows** was the largest table size that completed; **100M rows** exceeded the 13.5 GB memory guard during the full-table load (so 250M rows was not attempted).
+
+### Broken-day scaling and `--days` pruning (10M rows across 30 days)
+
+| Configuration | Rows kept | Median wall time | Load | Filter | Patrol | Write | Median peak RSS | Incidents (auto-fixed) |
+|---|---|---|---|---|---|---|---|---|
+| 0 broken (full 30d) | 10,000,000 | 52.94 s | 1.34 s | 0.00 s | 35.18 s | 16.49 s | 3,245.1 MB | 0 (0) |
+| 1 broken (full 30d) | 10,000,000 | 61.44 s | 1.36 s | 0.00 s | 43.61 s | 16.48 s | 3,423.6 MB | 1 (1) |
+| 3 broken (full 30d) | 10,016,667 | 78.46 s | 1.35 s | 0.00 s | 60.10 s | 16.49 s | 3,431.9 MB | 3 (3) |
+| 7 broken (full 30d) | 10,050,001 | 110.04 s | 1.33 s | 0.00 s | 92.39 s | 16.34 s | 3,450.8 MB | 7 (7) |
+| 15 broken (full 30d) | 10,116,669 | 178.78 s | 1.33 s | 0.00 s | 161.12 s | 16.56 s | 3,472.2 MB | 15 (15) |
+| 3 broken (`--days 7`) | 2,333,331 | 22.36 s | 1.33 s | 1.63 s | 15.67 s | 3.71 s | 2,099.1 MB | 1 (1) |
+
+### Practical `--days` guidance
+
+Pass `--days N` (for example `--days 7` or `--days 30`) on routine patrols to bound the date window DataRanger checks, proposes fixes for, and writes to `fixed_version.csv`. On 10M rows, `--days 7` cut total wall time by **3.5x** (`78.46 s` -> `22.36 s`) and reduced output write time from `16.49 s` to `3.71 s`. Keep `--days` large enough to cover your baseline window (at least 7–14 days for weekday volume and mix detectors) plus any `--lateness-days` grace period.
+
+### What is and is not pushed down today
+
+- **Pushed down for SQL/dbt connectors (`build_queries` in `src/dataranger/connectors/sql.py`):** Column projection, `WHERE <date> >= '<since>'::date` (`--days`), and `SELECT DISTINCT <ref_key>` are pushed to the database when patrolling via `--dbt-model` or warehouse SQL connectors.
+- **Not pushed down for `patrol --db` / file patrols (`from_duckdb` and `from_files` in `src/dataranger/patrol.py:251-284`):** Both run `SELECT *` into pandas DataFrames in memory first, and `cli.py:412` applies `--days` afterward via `sql.filter_days` (`src/dataranger/connectors/sql.py:100-106`). That is why `Load` stayed ~1.33 s and peak RSS stayed ~2.1 GB even with `--days 7`.
+- **In-memory patrol stages (`src/dataranger/bench/detect.py`, `src/dataranger/repair/agent.py`, `src/dataranger/patrol.py`):** `detect()` runs DuckDB SQL aggregations on an in-memory connection over the already-loaded DataFrame, while `Monitors`, per-partition reconciliation, candidate fix simulation, invariant checks, `fixed = t.copy()`, and `fixed_version.csv` export all run in pandas/Python memory.
+
 ## Questions? Ask Ranger Zero
 
 The [documentation site](https://akshaysharma1088.github.io/dataranger/) has a helper in the corner of every page. Ask how to

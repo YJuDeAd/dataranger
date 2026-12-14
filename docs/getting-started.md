@@ -27,6 +27,8 @@ dataranger demo                 # patrol a sample table with planted problems; o
 
 On Windows, if `dataranger` is "not recognized" after installing, run it as `python -m dataranger` instead. If you hit an error while pointing DataRanger at your own tables, see the [troubleshooting guide](troubleshooting.md).
 
+**Windows (PowerShell):** If you use a virtual environment, activate it with `.\.venv\Scripts\Activate.ps1` (run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` first if script execution is blocked for the session). In multi-line commands below, replace `\` line continuations with a backtick (`` ` ``), quote any paths that contain spaces (for example `"C:\my data\payments.csv"`), and set environment variables with `$env:VAR = "value"` (for example `$env:DATARANGER_WEBHOOK = "https://..."`).
+
 On your own DuckDB tables (a fact table partitioned by date, a reference table, and the source's control totals):
 
 ```bash

@@ -127,3 +127,22 @@ dataranger calibrate --audit report/audit.jsonl --labels reviewed.csv --alpha 0.
 ```
 
 Then pass the printed `--threshold` value to subsequent `dataranger patrol` runs.
+
+## PowerShell blocks `Activate.ps1` (`running scripts is disabled on this system`)
+
+```text
+.\.venv\Scripts\Activate.ps1 : File C:\path\to\dataranger\.venv\Scripts\Activate.ps1 cannot be loaded because running scripts is disabled on this system. For more information, see about_Execution_Policies at https://go.microsoft.com/fwlink/?LinkID=135170.
+    + CategoryInfo          : SecurityError: (:) [], PSSecurityException
+    + FullyQualifiedErrorId : UnauthorizedAccess
+```
+
+**What it means.** Windows PowerShell's default execution policy (`Restricted`) blocks running `.ps1` scripts, including a Python virtual environment's `Activate.ps1`.
+
+**How to fix it.** Bypass the execution policy for the current PowerShell session only, then activate the virtual environment:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
+```
+
+Using `-Scope Process` only affects the active terminal window and leaves your system-wide execution policy unchanged. See [Getting started](getting-started.md) for other Windows PowerShell differences (`` ` `` line continuation, `$env:VAR = "..."`, and quoting paths with spaces).

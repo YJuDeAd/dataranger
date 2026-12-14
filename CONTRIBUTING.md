@@ -13,6 +13,27 @@ pytest -q
 dataranger demo --out demo-report   # open demo-report/dashboard.html
 ```
 
+**Windows (PowerShell):**
+
+```powershell
+git clone https://github.com/akshaysharma1088/dataranger
+Set-Location dataranger
+python -m venv .venv
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[test]" ruff
+ruff check .
+pytest -q
+dataranger demo --out demo-report   # open demo-report\dashboard.html
+```
+
+PowerShell differences from bash to keep in mind:
+
+- **Activation & execution policy:** Use `.\.venv\Scripts\Activate.ps1` instead of `source .venv/bin/activate`. `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` allows the activation script to run for the current PowerShell session only without changing system-wide settings.
+- **Line continuation:** Use a backtick (`` ` ``) at the end of a line instead of `\`.
+- **Environment variables:** Use `$env:VAR = "value"` instead of `VAR=value` (for example, `$env:DATARANGER_WEBHOOK = "https://..."`).
+- **Paths with spaces:** Wrap paths containing spaces in quotes, for example `Set-Location "C:\path with spaces\dataranger"` or `dataranger patrol --facts-file "C:\my data\payments.csv" ...`.
+
 ## Good first contributions
 
 Issues labelled [good first issue](https://github.com/akshaysharma1088/dataranger/labels/good%20first%20issue)

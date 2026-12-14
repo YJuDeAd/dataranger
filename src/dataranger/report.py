@@ -56,8 +56,9 @@ h1{font-size:30px;line-height:1.1;margin:0;font-weight:600}.sub{color:var(--ridg
 .tabs{display:flex;border-bottom:1px solid var(--line);overflow-x:auto}
 .tabs button{border:0;background:none;padding:11px 12px;color:var(--ridge);font-size:14px;white-space:nowrap;border-bottom:2px solid transparent}
 .tabs button[aria-selected="true"]{color:var(--ink);font-weight:600;border-bottom-color:var(--canopy)}
-.search-wrap{padding:8px 10px;border-bottom:1px solid var(--line);background:var(--surface)}
-.search{width:100%;font:inherit;font-size:14px;padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--fog);color:var(--ink)}
+.search-wrap{display:flex;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--surface)}
+.search-wrap .btn{white-space:nowrap;font-size:14px;padding:6px 10px}
+.search{min-width:0;flex:1;font:inherit;font-size:14px;padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--fog);color:var(--ink)}
 .search::placeholder{color:var(--ridge)}
 .search:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .list{list-style:none;margin:0;padding:0;max-height:560px;overflow:auto}
@@ -68,6 +69,8 @@ h1{font-size:30px;line-height:1.1;margin:0;font-weight:600}.sub{color:var(--ridg
 .mark.fixed{background:var(--canopy)}.mark.benign{border:2px solid var(--canopy)}.mark.open{border:2px dashed var(--ridge)}
 .state{font-size:12.5px;color:var(--ridge)}.empty{padding:22px 16px;color:var(--ridge)}
 .detail{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px 22px;min-width:0}
+.detail-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.detail-head .btn{padding:5px 10px;font-size:14px}
 .detail h2{font-size:24px;margin:0;font-weight:600}.verdict{margin:6px 0 16px;font-size:15.5px;max-width:70ch}
 .badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:13px;font-weight:600;margin-right:6px}
 .badge.escalate{background:var(--blaze-soft);color:#7a5600}.badge.fixed{background:var(--moss);color:var(--canopy)}.badge.benign{background:var(--fog);color:var(--ridge)}
@@ -105,6 +108,7 @@ h3{font-size:16px;margin:18px 0 8px;font-weight:600}
 --fog:#ffffff;--surface:#ffffff;--ink:#000000;--ridge:#3d4743;--line:#b9c2bd;color-scheme:light}
 body{background:#fff;font-size:11pt}.app{display:block;min-height:0}.side,.toast,.actions,.tabs{display:none}.search-wrap{display:none}main{padding:0}.work{display:block}
 .trail,.summary,.gatebox,.item,.detail,.facts,.cands tr{break-inside:avoid;page-break-inside:avoid}.detail{margin-top:16px}
+.copy-link{display:none}
 .mark,.stop b,.legend i,.badge,.gap i,.chip{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 main a[href]:not([href^="#"])::after{content:" (" attr(href) ")";font-size:.85em;word-break:break-all}}
 """
@@ -130,6 +134,8 @@ const esc = t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':
 const pct = r=>r===null||r===undefined?'n/a':(!isFinite(r)?'breaks a rule':(r*100).toFixed(r<0.001?3:2)+'%');
 const fmtDate = s=>s?new Date(s+'T00:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}):'Whole table';
 const inc = D.incidents.map((r,i)=>({...r,i,k:KIND[r.decision]||'escalate',state:null}));
+// The embedded notebook preview has no report address to share.
+const shareable = ['file:','http:','https:'].includes(window.location.protocol);
 const lam = D.meta.lambda;
 let tab='escalate', sel=(inc.find(r=>r.k==='escalate'&&r.chosen&&isFinite(r.chosen.residual))||inc.find(r=>r.k==='escalate')||inc[0]||{}).i;
 
@@ -157,8 +163,37 @@ function hay(r){const ctx=r.context||{};
  if(r.chosen&&r.chosen.fix){const p=parse(r.chosen.fix).p;segs.push(p.channel,p.segment,p.value)}
  return [r.partition,fmtDate(r.partition),...segs,...dets].filter(Boolean).join(' ').toLowerCase()}
 function matches(r,q){if(!q)return true;const h=hay(r);return q.split(/\s+/).filter(Boolean).every(t=>h.includes(t))}
+function csvCell(value){
+ let text=String(value??'');
+ if(/^\s*[=+@-]/.test(text))text="'"+text; // Keep spreadsheet formulas as text.
+ return '"'+text.replace(/"/g,'""')+'"';
+}
+function downloadCsv(rows){
+ const names={escalate:'needs-you',fixed:'fixed',benign:'left-alone',open:'waiting',all:'all'};
+ const withRunbooks=inc.some(r=>'runbooks' in r);
+ const lines=['partition,problems,decision,action,tier,residual'+(withRunbooks?',runbook':'')];
+ for(const r of rows){
+  const c=r.chosen||{};
+  const fields=[r.table_level?'(whole table)':r.partition,(r.detectors||[]).join('; '),
+                r.decision,c.action,c.tier,Number.isFinite(c.residual)?c.residual:''];
+  if(withRunbooks){ // Match the first hit in incidents.csv, even when other hits are shown.
+   const hit=r.runbooks?.[0];
+   fields.push(hit?[hit.file,hit.heading&&`"${hit.heading}"`,hit.page&&`page ${hit.page}`].filter(Boolean).join(', '):'');
+  }
+  lines.push(fields.map(csvCell).join(','));
+ }
+ const blob=new Blob([lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'});
+ const link=document.createElement('a');
+ link.href=URL.createObjectURL(blob);
+ link.download=`incidents-${names[tab]}.csv`;
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+}
 function list(){const ul=document.getElementById('list');const q=(document.getElementById('search')?.value||'').trim().toLowerCase();
  const rows=inc.filter(r=>(tab==='all'||r.k===tab)&&matches(r,q));
+ const download=document.getElementById('download');
+ download.disabled=!rows.length;
+ download.onclick=()=>downloadCsv(rows);
  ul.innerHTML=rows.length?rows.map(r=>`<li><button class="item" data-i="${r.i}" aria-current="${r.i===sel}"><span class="mark ${r.k}"></span>
   <span><span class="d">${fmtDate(r.partition)}</span><span class="a">${(r.detectors||['schema_contract']).map(a=>ALERT[a]||a).slice(0,2).join(', ')}</span></span>
   <span class="state">${r.state||''}</span></button></li>`).join(''):`<li class="empty">${q?'No incidents match.':(tab==='escalate'?'Nothing needs you. The patrol handled every incident on its own or found nothing wrong.':'No incidents here.')}</li>`;
@@ -198,24 +233,74 @@ function detail(){const r=inc.find(x=>x.i===sel);const el=document.getElementByI
  const rbs=(r.runbooks||[]).length?`<h3>From your runbooks</h3>`+r.runbooks.map(h=>`<div class="rb"><h4>${esc(h.heading||h.file)}</h4>
   <p class="src">${esc(h.file)}${h.page?', page '+h.page:''}</p><p>${esc(h.text)}</p></div>`).join('')+`<p class="note">Shown as written in your documents. A runbook can suggest a fix; only the source totals can approve one.</p>`
   :(r.runbooks?`<h3>From your runbooks</h3><p class="note">No section in the runbooks folder matched this incident.</p>`:'');
- el.innerHTML=`<h2>${fmtDate(r.partition)}</h2><p class="verdict"><span class="badge ${r.k}">${LABEL[r.k]}</span>${why(r)}</p>
+ el.innerHTML=`<div class="detail-head"><h2>${fmtDate(r.partition)}</h2>
+  ${shareable?'<button class="btn copy-link" type="button">Copy link</button>':''}</div>
+  <p class="verdict"><span class="badge ${r.k}">${LABEL[r.k]}</span>${why(r)}</p>
   <h3>What fired</h3><div class="chips">${alerts}</div>${facts?'<h3>The partition</h3>'+facts:''}
   ${tieboxes}
   ${cands?`<h3>Fixes DataRanger tried</h3><table class="cands"><thead><tr><th>Fix, tested on a copy</th><th>Gap to source totals (line: threshold)</th><th></th></tr></thead><tbody>${cands}</tbody></table>`:''}
   ${rbs}
   ${act?`<div class="actions">${act}</div>`:''}<p class="note">${r.k==='open'?'No action is recorded for a still-open partition; it will be re-checked on the next patrol.':r.state?'Your decision: '+r.state.toLowerCase()+'. It will be used to recalibrate the gate.':'Your decision is recorded in the audit log and used the next time the gate is calibrated.'}</p>`;
+ if(shareable)el.querySelector('.copy-link').onclick=copyLink;
  el.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{r.state=b.dataset.act;toast(`${b.dataset.act}: ${fmtDate(r.partition)}`);render()})}
 
 function toast(t){const e=document.getElementById('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2200)}
-function select(i,fromTrail){sel=i;const r=inc.find(x=>x.i===i);if(fromTrail&&r&&tab!=='all'&&r.k!==tab){tab=r.k;tabs()}render();
- if(fromTrail&&window.matchMedia('(max-width:900px)').matches)document.getElementById('detail').scrollIntoView({behavior:'smooth'})}
+function updateLink(){
+ const url=new URL(window.location.href);
+ url.hash='incident='+sel;
+ if(url.href!==window.location.href){
+  // A restricted frame can still show the selection even if it cannot edit history.
+  try{window.history.replaceState(window.history.state,'',url.href)}catch{}
+ }
+ return url.href;
+}
+async function copyLink(){
+ const link=updateLink();
+ try{
+  await window.navigator.clipboard.writeText(link);
+ }catch{
+  // Some browsers restrict clipboard access for local files.
+  const field=document.createElement('textarea');
+  field.value=link;field.readOnly=true;field.style.position='fixed';
+  document.body.appendChild(field);
+  let copied=false;
+  try{field.select();copied=document.execCommand('copy')}catch{}
+  finally{field.remove();this.focus({preventScroll:true})}
+  if(!copied){toast('Could not copy the link');return}
+ }
+ toast('Link copied');
+}
+function revealIncident(){
+ document.querySelector('.item[aria-current="true"]')?.scrollIntoView({block:'nearest'});
+ if(window.matchMedia('(max-width:900px)').matches)document.getElementById('detail').scrollIntoView();
+}
+function select(i,fromTrail){
+ sel=i;
+ if(fromTrail&&tab!=='all'){tab=inc[i].k;tabs()}
+ render();
+ if(shareable)updateLink();
+ if(fromTrail)revealIncident();
+}
+function openIncident(){
+ const match=/^#incident=(\d+)$/.exec(window.location.hash);
+ const r=match&&inc[Number(match[1])];
+ if(!r)return false;
+ sel=r.i;tab=r.k;
+ if(!matches(r,sEl.value.trim().toLowerCase()))sEl.value='';
+ tabs();render();
+ // A linked incident takes priority over the browser's old scroll position on reload.
+ window.history.scrollRestoration='manual';
+ revealIncident();
+ return true;
+}
 function tabs(){document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===tab))}
 function render(){summary();trail();list();detail()}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;tabs();list()});
 const sEl=document.getElementById('search');
 if(sEl){sEl.addEventListener('input',list);sEl.addEventListener('search',list);
  sEl.addEventListener('keydown',e=>{if(e.key==='Escape'&&sEl.value){sEl.value='';list()}})}
-tabs();render();
+window.addEventListener('hashchange',openIncident);
+if(!openIncident()){tabs();render()}
 """
 
 
@@ -263,7 +348,8 @@ def render(incidents: list[dict], title: str, run_date: str, meta: dict | None =
 <div class="work"><section class="queue" aria-label="Incidents"><div class="tabs" role="tablist">
 <button role="tab" data-tab="escalate">Needs you <em></em></button><button role="tab" data-tab="fixed">Fixed <em></em></button>
 <button role="tab" data-tab="benign">Left alone <em></em></button><button role="tab" data-tab="open">Waiting <em></em></button><button role="tab" data-tab="all">All <em></em></button></div>
-<div class="search-wrap"><input class="search" id="search" type="search" autocomplete="off" placeholder="Filter by date, segment, or problem…" aria-label="Filter incidents by date, segment, or problem"></div>
+<div class="search-wrap"><input class="search" id="search" type="search" autocomplete="off" placeholder="Filter by date, segment, or problem…" aria-label="Filter incidents by date, segment, or problem">
+<button type="button" class="btn" id="download" disabled>Download CSV</button></div>
 <ul class="list" id="list"></ul></section><section class="detail" id="detail" aria-live="polite"></section></div>
 </main></div><div class="toast" id="toast" role="status"></div>
 <script type="application/json" id="data">{data}</script><script>{JS}</script></body></html>"""

@@ -14,7 +14,7 @@
 
 **Is DataRanger free?** Yes. It is open source under the MIT license. Install it with `pip install dataranger`; no account is needed.
 
-**What does it work with?** Snowflake, dbt, DuckDB, and CSV, TSV and Parquet files, on Python 3.10 or later. It runs from the command line, GitHub Actions, Airflow, Docker or as an MCP server. BigQuery is experimental.
+**What does it work with?** Snowflake, dbt, DuckDB, and CSV, TSV, Parquet and JSON Lines files, on Python 3.10 or later. It runs from the command line, GitHub Actions, Airflow, Docker or as an MCP server. BigQuery is experimental.
 
 **How well does it work?** On the DQ-Repair benchmark (6,600 incidents) the calibrated policy handled 58.6% of incidents without a person and left a wrong fix in 0.56%. These are author-reported results, not production guarantees. See [benchmarks](benchmarks.md).
 

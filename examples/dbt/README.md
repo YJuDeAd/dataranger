@@ -30,7 +30,7 @@ DuckDB, Snowflake and Postgres targets are supported, and BigQuery is experiment
 
 ```yaml
 - run: dbt build
-- uses: akshaysharma1088/dataranger@v0.9.2
+- uses: akshaysharma1088/dataranger@v0.9.3
   with:
     dbt-model: fct_payments
 ```

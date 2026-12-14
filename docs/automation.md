@@ -17,7 +17,7 @@ To run it on a schedule, see the [GitHub Actions example](https://github.com/aks
 Run a patrol in CI, after a load or on a schedule. The action writes the result to the job summary, uploads the report, and fails the job when an incident needs a person.
 
 ```yaml
-- uses: akshaysharma1088/dataranger@v0.9.2
+- uses: akshaysharma1088/dataranger@v0.9.3
   with:
     snowflake: "true"
     table: ANALYTICS.GOLD.PAYMENTS
@@ -37,7 +37,7 @@ Run a patrol in CI, after a load or on a schedule. The action writes the result 
 After `dbt build`, one line is enough when the mapping is in the model's `meta` block:
 
 ```yaml
-- uses: akshaysharma1088/dataranger@v0.9.2
+- uses: akshaysharma1088/dataranger@v0.9.3
   with:
     dbt-model: fct_payments
 ```
@@ -63,6 +63,6 @@ Pass `--notify-webhook URL` (or set `DATARANGER_WEBHOOK`) to post the patrol sum
 Supported incoming webhooks (detected automatically from the URL host):
 
 - **Slack** and classic **Microsoft Teams** connectors (`{"text": ...}`)
-- **Microsoft Teams Workflows** (`.logic.azure.com`, `.powerplatform.com` — sent as an Adaptive Card)
-- **Discord** (`discord.com`, `discordapp.com` — sent as `{"content": ...}`, cut at 2,000 characters)
-- **Google Chat** (`chat.googleapis.com` — sent as `{"text": ...}` with plain-line formatting instead of Markdown tables, cut at 4,096 characters)
+- **Microsoft Teams Workflows** (`.logic.azure.com`, `.powerplatform.com`; sent as an Adaptive Card)
+- **Discord** (`discord.com`, `discordapp.com`; sent as `{"content": ...}`, cut at 2,000 characters)
+- **Google Chat** (`chat.googleapis.com`; sent as `{"text": ...}` with plain-line formatting instead of Markdown tables, cut at 4,096 characters)

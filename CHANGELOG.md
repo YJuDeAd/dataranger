@@ -3,9 +3,24 @@
 ## Unreleased
 
 - **DuckDB scale benchmark suite and Cost and scale documentation** (#89, #199). `benchmarks/scale/` adds a reproducible DuckDB scale benchmark (table-size scaling, broken-day scaling, and `--days` pruning across 3-repeat isolated subprocesses), and the `README.md` **Cost and scale** section documents measured medians and what `patrol` pushes down today.
-- **Daily patrol as a Dagster asset, asset check, and schedule** (#172). `examples/dagster/dataranger_patrol.py` runs `dataranger patrol --fail-on-escalate` against the demo DuckDB tables and fails the asset check when an incident needs a person (exit code 2).
-- **Daily patrol as a Prefect flow** (#171). `examples/prefect/dataranger_patrol.py` runs `dataranger patrol --fail-on-escalate` against the demo DuckDB tables and fails the flow run when an incident needs a person (exit code 2).
-- **Search box on the dashboard incident list** (#173). `patrol` and `demo` dashboards now include a search field above the incident list to filter by partition date, segment, or problem name within the selected tab.
+
+## 0.9.3 (2026-12-13)
+
+A release shaped by contributors. Nine of the twelve changes below came from people outside the project, most of them in their first pull request, in answer to the starter issues. The engine is the same as 0.9.2: upgrading changes nothing about how a patrol detects, fixes or escalates.
+
+- **Read JSON Lines** (#169, #179, contributed by @shivakumar777-web). `patrol` and `totals` now read `.jsonl` and `.ndjson` files as well as CSV, TSV and Parquet.
+- **Google Chat webhooks** (#167, #180, contributed by @shivakumar777-web). `--notify-url` recognises Google Chat incoming webhooks and sends a plain-line message cut at 4,096 characters. The one-line summary of a table row now joins its cells with commas instead of a long dash.
+- **`patrol --quiet`** (#168, #176, contributed by @Beehtrix). Prints nothing to stdout unless an incident needs review, for cron and CI logs. Notes and errors on stderr stay, and the exit code does not change.
+- **`demo --open`** (#170, #178, contributed by @amirplop). Opens the generated dashboard in your browser.
+- **Search box on the dashboard incident list** (#173, #183, contributed by @YJuDeAd). Filter by partition date, segment or problem name within the selected tab.
+- **Link to an incident** (#191, #198, contributed by @KingEmma7). Select an incident and use **Copy link** to open the same report at that incident. Anyone using the link needs access to the report at the same address.
+- **Download CSV on the dashboard** (#192, #201, contributed by @exitliqllm). Save the incidents in the selected tab that match your search, in the order shown. The file is built in your browser.
+- **Daily patrol as a Prefect flow** (#171, #185, contributed by @YJuDeAd). `examples/prefect/dataranger_patrol.py` fails the flow run when an incident needs a person (exit code 2).
+- **Daily patrol as a Dagster asset check** (#172, #186, contributed by @YJuDeAd). `examples/dagster/dataranger_patrol.py` fails the asset check when an incident needs a person.
+- **Guide: running DataRanger next to existing monitoring** (#90, #184, contributed by @shivakumar777-web). Where a patrol fits beside dbt tests, Great Expectations and warehouse monitors.
+- **Troubleshooting page** (#174, #181, contributed by @YJuDeAd) for the most common errors.
+- **Reference page for exit codes and report files** (#193, #197, contributed by @Alberto7131).
+- The documentation site now runs one deploy at a time, so two merges seconds apart no longer time out (#182).
 
 ## 0.9.2 (2026-12-10)
 

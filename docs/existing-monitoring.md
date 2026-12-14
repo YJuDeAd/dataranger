@@ -2,7 +2,7 @@
 
 DataRanger is designed to sit beside the monitoring and data-quality tools you already run, not replace them.
 
-- **Read-only by default.** A patrol runs `SELECT` statements, tests candidate repairs on an in-memory copy, and writes any proposed fix to `fixed_version.csv` alongside `dashboard.html`. Nothing in your warehouse is modified unless you opt in.
+- **Read-only by default.** A patrol runs `SELECT` statements, tests candidate repairs on an in-memory copy, and writes any proposed fix to `fixed_version.csv` alongside `dashboard.html`. A patrol never writes to your warehouse.
 - **No direct source-system connection.** DataRanger never queries the upstream ERP, mainframe, or vendor database. It only needs the source's control totals (row count and amount sum per day and segment) as a table, a file, or a dbt model.
 
 ## Where DataRanger fits

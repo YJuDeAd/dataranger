@@ -29,7 +29,7 @@ The server exposes six tools:
 | Tool | What it does |
 |---|---|
 | `patrol_duckdb` | Patrol a fact table in a DuckDB file, with your column names |
-| `patrol_files` | Patrol exported CSV, TSV or Parquet files |
+| `patrol_files` | Patrol exported CSV, TSV, Parquet or JSON Lines files |
 | `patrol_snowflake` | Patrol a Snowflake table, reading only the last N days |
 | `patrol_dbt` | Patrol the table behind a dbt model, using the mapping in its `meta` block |
 | `get_incident` | Return the full evidence for one incident from a previous patrol |

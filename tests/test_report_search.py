@@ -1,6 +1,8 @@
-"""The dashboard incident queue has an accessible search box that filters within the selected tab."""
+"""Search, incident links and CSV downloads in the dashboard incident queue."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 import shutil
 import subprocess
@@ -73,6 +75,8 @@ def test_dashboard_has_accessible_search_box_and_print_hide():
     print_block = html[html.index("@media print{"):]
     print_block = print_block[:print_block.index("</style>")]
     assert ".search-wrap{display:none}" in print_block
+    search_wrap = html[search_pos:html.index("</div>", search_pos)]
+    assert 'id="download" disabled>Download CSV</button>' in search_wrap
     assert "No incidents match." in html
 
 
@@ -83,9 +87,8 @@ def test_demo_dashboard_includes_search_field(tmp_path):
     assert 'aria-label="Filter incidents' in html
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
-def test_dashboard_search_filters_by_date_segment_problem_and_tab():
-    html = render(_sample_incidents(), title="Patrol", run_date="2026-11-26")
+def _run_dashboard(checks, fragment="", *, incidents=None):
+    html = render(_sample_incidents() if incidents is None else incidents, title="Patrol", run_date="2026-11-26")
     data_json = html.split('<script type="application/json" id="data">')[1].split("</script>")[0]
     js_code = html.split(f'<script type="application/json" id="data">{data_json}</script><script>')[1].split(
         "</script>"
@@ -107,6 +110,7 @@ function makeEl(id) {
 const els = {
   data: { textContent: DATA_TEXT },
   search: makeEl('search'),
+  download: makeEl('download'),
   list: makeEl('list'),
   summary: makeEl('summary'),
   path: makeEl('path'),
@@ -124,12 +128,28 @@ global.document = {
   getElementById: id => els[id] || makeEl(id),
   querySelectorAll: sel => sel === '[data-tab]' ? tabBtns : [],
 };
-global.window = { matchMedia: () => ({ matches: false }) };
+const location = new URL('file:///report/dashboard.html' + %s);
+const history = { replaceState(state, title, url) { location.href = url; } };
+const events = {};
+let scrolled = false;
+document.querySelector = () => ({scrollIntoView() { scrolled = true; }});
+global.window = { location, history, addEventListener(name, fn) { events[name] = fn; },
+                  matchMedia: () => ({ matches: false }) };
 %s
 function visibleItems() {
   return (els.list.innerHTML.match(/class="item"/g) || []).length;
 }
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
+""" % (json.dumps(data_json), json.dumps(fragment), js_code)
+
+    proc = subprocess.run(["node", "-e", harness + checks], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+    return proc.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
+def test_dashboard_search_filters_by_date_segment_problem_and_tab():
+    _run_dashboard("""
 
 // Default tab is 'escalate' (2 incidents: 2026-11-23 card, 2026-11-25 travel)
 assert(visibleItems() === 2, 'initial escalate count: ' + visibleItems());
@@ -159,7 +179,96 @@ assert(visibleItems() === 1, 'problem filter in all tab');
 els.search.listeners.keydown[0]({ key: 'Escape' });
 assert(els.search.value === '', 'escape cleared value');
 assert(visibleItems() === 3, 'all 3 restored after clear');
-""" % (json.dumps(data_json), js_code)
+""")
 
-    proc = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
-    assert proc.returncode == 0, proc.stderr or proc.stdout
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
+def test_incident_link_opens_the_right_tab_and_tracks_selection():
+    _run_dashboard("""
+assert(tabBtns.find(b => b.dataset.tab === 'fixed').attrs['aria-selected'], 'fixed tab');
+assert(els.list.innerHTML.includes('data-i="0" aria-current="true"'), 'first incident selected');
+const heading = '<h2>' + fmtDate('2026-10-28') + '</h2>';
+assert(els.detail.innerHTML.includes(heading) && scrolled, 'linked detail in view');
+assert(els.detail.innerHTML.includes('>Copy link</button>'), 'copy button');
+select(2, true);
+assert(location.href === 'file:///report/dashboard.html#incident=2', 'trail replaces fragment');
+select(1);
+assert(location.hash === '#incident=1', 'list replaces fragment');
+location.hash = '#incident=0';
+events.hashchange();
+assert(els.detail.innerHTML.includes(heading), 'follow a new link in the same page');
+""", fragment="#incident=0")
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
+@pytest.mark.parametrize("fragment", ["#gate", "#incident=", "#incident=-1", "#incident=0x", "#incident=3"])
+def test_invalid_incident_link_keeps_default_selection(fragment):
+    _run_dashboard("""
+assert(els.list.innerHTML.includes('data-i="1" aria-current="true"'), 'default incident');
+assert(visibleItems() === 2 && !scrolled, 'default tab without scrolling');
+""", fragment=fragment)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
+def test_copy_link_includes_the_default_selection():
+    _run_dashboard("""
+let copied;
+window.navigator = { clipboard: { writeText(text) { copied = text; } } };
+copyLink().then(() => {
+  assert(copied === 'file:///report/dashboard.html#incident=1', 'copy default selection');
+  assert(els.toast.textContent === 'Link copied', 'announce success');
+  clearTimeout(els.toast._t);
+});
+""")
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
+@pytest.mark.parametrize("with_runbooks", [False, True])
+def test_csv_download_uses_visible_rows_and_quotes_spreadsheet_cells(with_runbooks):
+    incidents = _sample_incidents()
+    awkward = 'scale, "é"\r\nshift'
+    if with_runbooks:
+        incidents[0]["runbooks"] = [{"file": "ops.pdf", "heading": "Totals", "page": 3}, {"file": "other.md"}]
+    incidents[0]["chosen"]["action"] = awkward
+    incidents[1]["detectors"] = ["=1", "duplicate_keys"]
+    incidents[2]["detectors"] = ["+2"]
+    incidents[2]["chosen"] = {"action": "-3", "tier": "@four", "fix": "none()"}
+    output = _run_dashboard("""
+const button = els.download;
+const files = [];
+document.createElement = tag => ({click() {
+  assert(tag === 'a', 'temporary link');
+  files.push([this.download, this.href]);
+}});
+URL.createObjectURL = blob => blob;
+URL.revokeObjectURL = () => {};
+global.setTimeout = fn => fn();
+assert(!button.disabled, 'initial download');
+button.onclick();
+els.search.value = 'ach';
+els.search.listeners.input[0]();
+assert(button.disabled, 'no matches');
+tabBtns.find(b => b.dataset.tab === 'fixed').onclick();
+assert(!button.disabled, 'matching tab');
+button.onclick();
+tabBtns.find(b => b.dataset.tab === 'all').onclick();
+button.onclick();
+Promise.all(files.map(async ([name, blob]) => [name, await blob.text()]))
+  .then(result => console.log(JSON.stringify(result)));
+""", incidents=incidents)
+    needs, fixed, filtered = json.loads(output)
+    assert [needs[0], fixed[0], filtered[0]] == ["incidents-needs-you.csv", "incidents-fixed.csv", "incidents-all.csv"]
+    header = ["partition", "problems", "decision", "action", "tier", "residual"]
+    if with_runbooks:
+        header.append("runbook")
+    no_hit = [""] if with_runbooks else []
+    first_hit = ['ops.pdf, "Totals", page 3'] if with_runbooks else []
+    assert list(csv.reader(io.StringIO(needs[1], newline=""))) == [
+        header,
+        ["2026-11-23", "'=1; duplicate_keys", "escalate", "", "", "", *no_hit],
+        ["2026-11-25", "'+2", "escalate", "'-3", "'@four", "", *no_hit],
+    ]
+    assert filtered[1] == fixed[1]
+    assert list(csv.reader(io.StringIO(fixed[1], newline=""))) == [
+        header, ["2026-10-28", "scale_shift; reconcile_gap", "auto-fixed", awkward, "auto", "0", *first_hit],
+    ]

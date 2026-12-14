@@ -24,12 +24,12 @@ If your control totals (manifest) use different date or segment column names tha
 ## Unsupported file type passed to `--facts-file`
 
 ```text
-patrol: unsupported file type for 'facts.xlsx': expected .csv, .tsv, .parquet or .pq
+patrol: unsupported file type for 'facts.xlsx': expected .csv, .tsv, .parquet, .pq, .jsonl or .ndjson
 ```
 
-**What it means.** The file loader infers the format from the file extension and only supports `.csv`, `.tsv`, `.parquet`, and `.pq`.
+**What it means.** The file loader infers the format from the file extension and supports `.csv`, `.tsv`, `.parquet`, `.pq`, `.jsonl`, and `.ndjson`.
 
-**How to fix it.** Export or convert the file (for example, an Excel workbook or JSON export) to CSV, TSV, or Parquet, then pass the converted path to `--facts-file`, `--ref-file`, or `--manifest-file`.
+**How to fix it.** Export or convert the file (for example, an Excel workbook or a single JSON document) to CSV, TSV, Parquet, or JSON Lines (one JSON object per line), then pass the converted path to `--facts-file`, `--ref-file`, or `--manifest-file`.
 
 ## Missing or incomplete control totals
 

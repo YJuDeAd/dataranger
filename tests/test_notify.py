@@ -182,7 +182,7 @@ def test_google_chat_renders_plain_lines_without_table_pipes():
     assert "|" not in rendered
     assert "*DataRanger patrol: `payments`*" in rendered
     assert "*2 incidents* across 2 days: *1 need a person*." in rendered
-    assert "- 2026-03-01 — nulls — dedupe" in rendered
+    assert "- 2026-03-01, nulls, dedupe" in rendered
 
 
 def test_google_chat_summary_over_the_limit_is_cut_at_a_line_break_with_a_count():

@@ -65,7 +65,7 @@ def _format_google_chat_lines(text: str) -> list[tuple[str, bool, int]]:
                 continue
             non_empty = [c for c in cells if c]
             if non_empty:
-                line = "- " + " — ".join(non_empty)
+                line = "- " + ", ".join(non_empty)
                 line = re.sub(r"\*\*(.+?)\*\*", r"*\1*", line)
                 out.append((line, True, 0))
             continue

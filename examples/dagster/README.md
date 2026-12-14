@@ -34,6 +34,6 @@ dg dev -f examples/dagster/dataranger_patrol.py
 
 ## Point it at your own tables and run on a schedule
 
-1. Set `use_demo=False` in `PatrolConfig` (via `run_config` in Dagster or by editing the defaults in `dataranger_patrol.py`) and pass your own `db_path`, `table`, `ref_table`, `manifest_table`, and `category` — or swap the CLI flags in `run_patrol` for `--snowflake` / `--dbt-model` as in the [scheduled example](../scheduled/README.md#point-it-at-real-tables).
+1. Set `use_demo=False` in `PatrolConfig` (via `run_config` in Dagster or by editing the defaults in `dataranger_patrol.py`) and pass your own `db_path`, `table`, `ref_table`, `manifest_table`, and `category`, or swap the CLI flags in `run_patrol` for `--snowflake` / `--dbt-model` as in the [scheduled example](../scheduled/README.md#point-it-at-real-tables).
 2. Adjust `cron_schedule` on `daily_patrol_schedule` (default `17 6 * * *`, `06:17 UTC`) to run after your nightly load, and set `DATARANGER_REPORT_DIR` to a folder your Dagster worker can write to.
 3. Enable `daily_patrol_schedule` in the Dagster UI (or run `dagster-daemon` alongside `dagster-webserver`) so the schedule triggers automatically.

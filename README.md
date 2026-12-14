@@ -445,6 +445,8 @@ Measured locally on synthetic DuckDB payments tables (30 daily partitions, 5 seg
 
 - **Environment:** DataRanger `0.9.2` · DuckDB `2.0.0` · Python `3.12.14` · Windows 11 · Intel Core i5-12450H (12 logical CPUs) · 16 GB RAM (15.71 GB usable, 13.5 GB process RSS/commit guard).
 
+> **Note:** These measurements come from a single Windows 11 machine (Intel Core i5-12450H, 16 GB RAM) and should be read as a scaling shape rather than a hard guarantee across different hardware or OS environments.
+
 ### Table size scaling (3 broken days across 30 days)
 
 | Target rows | Actual rows | Status | Median wall time | Median peak RSS | Auto-fixed |
@@ -453,9 +455,9 @@ Measured locally on synthetic DuckDB payments tables (30 daily partitions, 5 seg
 | 5M | 5,008,334 | OK | 79.17 s | 1,799.0 MB | 3 / 3 |
 | 10M | 10,016,667 | OK | 160.20 s | 3,430.9 MB | 3 / 3 |
 | 50M | 50,083,334 | OK | 1,593.74 s (~26.6 min) | 10,448.9 MB (~10.20 GB) | 3 / 3 |
-| 100M | 100,166,667 | OOM (commit/VMS guard > 13.5 GB) | 18.93 s (aborted) | 9,749.9 MB (13,878.9 MB commit) | — |
+| 100M | 100,166,667 | stopped by memory guard (> 13.5 GB) | 18.93 s (aborted) | 9.7 GB resident / 13.9 GB commit | — |
 
-On 16 GB RAM, **50M rows** was the largest table size that completed; **100M rows** exceeded the 13.5 GB memory guard during the full-table load (so 250M rows was not attempted).
+On 16 GB RAM, **50M rows** was the largest table size that completed; **100M rows** was stopped by the benchmark's 13.5 GB memory guard (9.7 GB resident / 13.9 GB commit, rather than an OS OOM kill) during the full-table load, so 250M rows was not attempted.
 
 ### Broken-day scaling and `--days` pruning (10M rows across 30 days)
 

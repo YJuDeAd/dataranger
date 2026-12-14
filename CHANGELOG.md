@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **DuckDB scale benchmark suite and Cost and scale documentation** (#89, #199). `benchmarks/scale/` adds a reproducible DuckDB scale benchmark (table-size scaling, broken-day scaling, and `--days` pruning across 3-repeat isolated subprocesses), and the `README.md` **Cost and scale** section documents measured medians and what `patrol` pushes down today.
 - **Daily patrol as a Dagster asset, asset check, and schedule** (#172). `examples/dagster/dataranger_patrol.py` runs `dataranger patrol --fail-on-escalate` against the demo DuckDB tables and fails the asset check when an incident needs a person (exit code 2).
 - **Daily patrol as a Prefect flow** (#171). `examples/prefect/dataranger_patrol.py` runs `dataranger patrol --fail-on-escalate` against the demo DuckDB tables and fails the flow run when an incident needs a person (exit code 2).
 - **Search box on the dashboard incident list** (#173). `patrol` and `demo` dashboards now include a search field above the incident list to filter by partition date, segment, or problem name within the selected tab.

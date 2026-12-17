@@ -19,6 +19,7 @@ import pandas as pd
 
 from .bench.inject import Case
 from .bench.tables import Instance
+from .connectors import sql
 from .repair import fixes as F
 from .repair.agent import run
 from .repair.gate import select
@@ -248,11 +249,45 @@ def _quoted(name: str) -> str:
     return ".".join('"' + part.replace('"', '""') + '"' for part in name.split("."))
 
 
-def from_duckdb(db: str, table: str, ref_table: str, manifest_table: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def _quoted_ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _read_filtered(
+    con: duckdb.DuckDBPyConnection,
+    source_sql: str,
+    params: list,
+    date_col: str,
+    since: date | None,
+) -> pd.DataFrame:
+    """Read *source_sql*, pushing a ``date_col >= since`` filter into DuckDB when *date_col* exists."""
+    if since is not None:
+        desc = con.execute(f"select * from {source_sql} limit 0", params).description
+        cols = {d[0]: str(d[1]).upper() for d in desc}
+        if date_col in cols:
+            quoted_col = _quoted_ident(date_col)
+            expr = f"try_cast({quoted_col} as date)" if cols[date_col] in ("VARCHAR", "TEXT", "STRING") else quoted_col
+            return con.execute(f"select * from {source_sql} where {expr} >= ?", [*params, since]).df()
+    return con.execute(f"select * from {source_sql}", params).df()
+
+
+def from_duckdb(
+    db: str,
+    table: str,
+    ref_table: str,
+    manifest_table: str,
+    days: int | None = None,
+    date_col: str = "txn_date",
+    today: date | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    since = sql.cutoff(days, today)
     con = duckdb.connect(db, read_only=True)
     try:
-        return (con.execute(f'select * from {_quoted(table)}').df(), con.execute(f'select * from {_quoted(ref_table)}').df(),
-                con.execute(f'select * from {_quoted(manifest_table)}').df())
+        return (
+            _read_filtered(con, _quoted(table), [], date_col, since),
+            con.execute(f"select * from {_quoted(ref_table)}").df(),
+            _read_filtered(con, _quoted(manifest_table), [], date_col, since),
+        )
     finally:
         con.close()
 
@@ -281,7 +316,14 @@ def _reader_for(path: str) -> str:
     )
 
 
-def from_files(facts: str, refs: str, manifest: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def from_files(
+    facts: str,
+    refs: str,
+    manifest: str,
+    days: int | None = None,
+    date_col: str = "txn_date",
+    today: date | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Read facts, refs and manifest straight from CSV, Parquet or JSON Lines files.
 
     Mirrors from_duckdb for people who export a few files before they have a
@@ -290,11 +332,13 @@ def from_files(facts: str, refs: str, manifest: str) -> tuple[pd.DataFrame, pd.D
     .jsonl/.ndjson through ``read_ndjson_auto``. A trailing .gz on the CSV, TSV
     and JSON Lines types (for example payments.csv.gz) reads the same way.
     """
+    since = sql.cutoff(days, today)
     con = duckdb.connect()
     try:
-        def one(path: str) -> pd.DataFrame:
-            return con.execute(f"select * from {_reader_for(path)}(?)", [path]).df()
+        def one(path: str, apply_cutoff: bool) -> pd.DataFrame:
+            source_sql = f"{_reader_for(path)}(?)"
+            return _read_filtered(con, source_sql, [path], date_col, since if apply_cutoff else None)
 
-        return one(facts), one(refs), one(manifest)
+        return one(facts, True), one(refs, False), one(manifest, True)
     finally:
         con.close()

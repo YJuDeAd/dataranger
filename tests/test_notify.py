@@ -1,5 +1,6 @@
 import json
 import threading
+import urllib.error
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
@@ -198,3 +199,122 @@ def test_google_chat_summary_over_the_limit_is_cut_at_a_line_break_with_a_count(
     kept = sum(line.startswith("- 2026-01-") for line in head.splitlines())
     assert kept > 0
     assert last == f"... {len(rows) - kept} more partitions left out, see the report."
+
+
+PAGERDUTY_URL = "https://events.pagerduty.com/v2/enqueue"
+ROUTING_KEY = "R0UT1NGKEY0123456789abcdefABCDEF"
+
+
+@pytest.fixture
+def pagerduty(monkeypatch):
+    """Stands in for PagerDuty's Events API: records each request ``post`` would send to it."""
+    sent = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"status": "success"}'
+
+    def urlopen(request, timeout):
+        sent.append({"url": request.full_url, "type": request.get_header("Content-type"),
+                     "body": json.loads(request.data)})
+        return Response()
+
+    monkeypatch.setattr("dataranger.notify.urllib.request.urlopen", urlopen)
+    monkeypatch.setenv("DATARANGER_PAGERDUTY_ROUTING_KEY", ROUTING_KEY)
+    return sent
+
+
+def test_pagerduty_gets_a_trigger_event_with_the_routing_key(pagerduty, patrol_args, capsys):
+    assert main(patrol_args + ["--notify-webhook", PAGERDUTY_URL]) == 0
+    (request,) = pagerduty
+    assert request["url"] == PAGERDUTY_URL and request["type"] == "application/json"
+    body = request["body"]
+    assert body["routing_key"] == ROUTING_KEY and body["event_action"] == "trigger"
+    event = body["payload"]
+    assert event["severity"] == "error" and event["source"] == "gold.payments"
+    assert event["summary"].startswith("DataRanger patrol of gold.payments: ")
+    assert "need a person" in event["summary"] and "Needs a person: " in event["summary"]
+    assert "**" not in event["summary"] and "|" not in event["summary"]
+    assert "### Needs a person" in event["custom_details"]["patrol summary"]
+    captured = capsys.readouterr()
+    assert ROUTING_KEY not in captured.out + captured.err
+
+
+@pytest.mark.parametrize("url", [PAGERDUTY_URL, "https://events.eu.pagerduty.com/v2/enqueue"])
+def test_pagerduty_payload_for_a_patrol_where_nothing_needs_a_person(url, monkeypatch):
+    monkeypatch.setenv("DATARANGER_PAGERDUTY_ROUTING_KEY", ROUTING_KEY)
+    text = "## DataRanger patrol: `gold.payments`\n\n**0 incidents** across 2 days and 10 rows: " \
+           "0 fix proven safe, 0 checked and left alone, **0 need a person**.\n\nNothing needs a person.\n"
+    event = payload(url, text)["payload"]
+    assert event["severity"] == "info"
+    assert event["summary"] == ("DataRanger patrol of gold.payments: 0 incidents across 2 days and 10 rows: "
+                                "0 fix proven safe, 0 checked and left alone, 0 need a person.")
+
+
+@pytest.mark.parametrize("fail_on_escalate, expected_code", [(False, 0), (True, 2)])
+def test_pagerduty_without_a_routing_key_is_a_note_and_sends_nothing(pagerduty, patrol_args, capsys, monkeypatch,
+                                                                    fail_on_escalate, expected_code):
+    monkeypatch.delenv("DATARANGER_PAGERDUTY_ROUTING_KEY")
+    args = patrol_args + ["--notify-webhook", PAGERDUTY_URL, "--json"]
+    if fail_on_escalate:
+        args.append("--fail-on-escalate")
+    assert main(args) == expected_code
+    assert pagerduty == []
+    captured = capsys.readouterr()
+    json.loads(captured.out)  # --json output stays clean
+    assert ("could not post to the webhook: set DATARANGER_PAGERDUTY_ROUTING_KEY to the routing key of a "
+            "PagerDuty service; nothing was sent") in captured.err
+
+
+def test_a_failed_pagerduty_post_never_shows_the_routing_key(monkeypatch):
+    def refused(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 400, f"bad key {ROUTING_KEY}", None, None)
+
+    monkeypatch.setattr("dataranger.notify.urllib.request.urlopen", refused)
+    monkeypatch.setenv("DATARANGER_PAGERDUTY_ROUTING_KEY", ROUTING_KEY)
+    assert post(PAGERDUTY_URL, "## DataRanger patrol: `t`\n") == "HTTP 400"
+
+
+def test_pagerduty_summary_over_the_limit_is_cut_at_a_partition_with_a_count(monkeypatch):
+    monkeypatch.setenv("DATARANGER_PAGERDUTY_ROUTING_KEY", ROUTING_KEY)
+    problems = "missing_rows, nulls, duplicate_keys, late_rows, amount_outliers"
+    rows = [f"| 2026-01-{day:02d} | {problems} | dedupe_by_key |" for day in range(1, 21)]  # 20, the most markdown() lists
+    text = "\n".join(["## DataRanger patrol: `gold.payments`", "",
+                      "**140 incidents** across 90 days and 1,000,000 rows: 0 fix proven safe, "
+                      "0 checked and left alone, **140 need a person**.", "", "### Needs a person", "",
+                      "| Partition | Problems | Best-supported fix |", "|---|---|---|"] + rows
+                     + ["| ... | 120 more in the report | |"])
+    summary = payload(PAGERDUTY_URL, text)["payload"]["summary"]
+    assert len(summary) <= 1024
+    kept = summary.count("2026-01-")
+    assert 0 < kept < len(rows)
+    assert f"Needs a person: 2026-01-01 ({problems}); 2026-01-02 ({problems})" in summary
+    assert summary.endswith(f" ... {140 - kept} more partitions left out, see the report.")
+
+
+def test_repeat_patrols_of_a_table_send_the_same_pagerduty_dedup_key(pagerduty, patrol_args):
+    other_table = [arg if arg != "gold.payments" else "gold.refunds" for arg in patrol_args]
+    for args in (patrol_args, patrol_args, other_table):
+        assert main(args + ["--notify-webhook", PAGERDUTY_URL]) == 0
+    first, second, other = (request["body"]["dedup_key"] for request in pagerduty)
+    assert first == second == "dataranger:gold.payments"
+    assert other == "dataranger:gold.refunds"
+
+
+def test_pagerduty_dedup_key_falls_back_to_a_fixed_value_without_a_table(monkeypatch):
+    monkeypatch.setenv("DATARANGER_PAGERDUTY_ROUTING_KEY", ROUTING_KEY)
+    assert payload(PAGERDUTY_URL, "Nothing needs a person.\n")["dedup_key"] == "dataranger"
+
+
+def test_pagerduty_does_not_change_the_other_payloads(monkeypatch):
+    monkeypatch.setenv("DATARANGER_PAGERDUTY_ROUTING_KEY", ROUTING_KEY)
+    assert payload("https://hooks.slack.com/services/T/B/x", "hi") == {"text": "hi"}
+    assert payload("https://discord.com/api/webhooks/1/abc", "hi") == {"content": "hi"}
+    assert payload("https://chat.googleapis.com/v1/spaces/AAAA/messages?key=k", "hi") == {"text": "hi"}
+    assert payload("https://pagerduty.example.com/v2/enqueue", "hi") == {"text": "hi"}

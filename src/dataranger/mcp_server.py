@@ -19,6 +19,8 @@ from typing_extensions import NotRequired, TypedDict  # pydantic needs this Type
 
 from pydantic import Field
 
+from ._file_formats import INPUT_FORMATS
+
 # Parameter documentation lives in the JSON schema, where MCP clients show it to the agent.
 OutDir = Annotated[str | None, Field(description=(
     "Folder to write the report files into. Created if missing; report files already there are overwritten. "
@@ -225,10 +227,10 @@ def patrol_duckdb(
 
 
 def patrol_files(
-        facts_file: Annotated[str, Field(description="Path to the fact table as .csv, .tsv, .parquet, .pq, .jsonl or .ndjson (or gzip-compressed .csv.gz, .tsv.gz, .jsonl.gz or .ndjson.gz). One row per event, partitioned by a date column.")],
-        ref_file: Annotated[str, Field(description="Path to the reference table that fact rows point to (for example customers), as .csv, .tsv, .parquet, .pq, .jsonl or .ndjson (or gzip-compressed .csv.gz, .tsv.gz, .jsonl.gz or .ndjson.gz).")],
+        facts_file: Annotated[str, Field(description=f"Path to the fact table as {INPUT_FORMATS}. One row per event, partitioned by a date column.")],
+        ref_file: Annotated[str, Field(description=f"Path to the reference table that fact rows point to (for example customers), as {INPUT_FORMATS}.")],
         manifest_file: Annotated[str, Field(description=(
-            "Path to the source system's control totals as .csv, .tsv, .parquet, .pq, .jsonl or .ndjson (or gzip-compressed .csv.gz, .tsv.gz, .jsonl.gz or .ndjson.gz): one row per date and "
+            f"Path to the source system's control totals as {INPUT_FORMATS}: one row per date and "
             "segment, with the date column, the segment column ('*' = whole day), n (row count) and amount (sum)."))],
         out_dir: OutDir = None, key: Key = "txn_id", reference: Reference = "customer_id",
         ref_key: RefKey = "customer_id", date: DateCol = "txn_date", segment: Segment = "channel",

@@ -24,12 +24,12 @@ If your control totals (manifest) use different date or segment column names tha
 ## Unsupported file type passed to `--facts-file`
 
 ```text
-patrol: unsupported file type for 'facts.xlsx': expected .csv, .tsv, .parquet, .pq, .jsonl or .ndjson, or a gzip-compressed .csv.gz, .tsv.gz, .jsonl.gz or .ndjson.gz
+patrol: unsupported file type for 'facts.xlsx': expected .csv, .tsv, .parquet, .pq, .jsonl or .ndjson; gzip: .csv.gz, .tsv.gz, .jsonl.gz or .ndjson.gz; Zstandard: .csv.zst, .tsv.zst, .jsonl.zst or .ndjson.zst
 ```
 
-**What it means.** The file loader infers the format from the file extension and only supports `.csv`, `.tsv`, `.parquet`, `.pq`, `.jsonl` and `.ndjson`, plus the gzip-compressed `.csv.gz`, `.tsv.gz`, `.jsonl.gz` and `.ndjson.gz`. A bare `.gz` is refused, because it does not say what is inside.
+**What it means.** The file loader infers the format from the file extension and only supports `.csv`, `.tsv`, `.parquet`, `.pq`, `.jsonl` and `.ndjson`, plus gzip (`.csv.gz`, `.tsv.gz`, `.jsonl.gz`, `.ndjson.gz`) and Zstandard (`.csv.zst`, `.tsv.zst`, `.jsonl.zst`, `.ndjson.zst`) for the text formats. A bare `.gz` or `.zst` does not say what is inside.
 
-**How to fix it.** Export or convert the file (for example, an Excel workbook or a single JSON document) to CSV, TSV, Parquet, or JSON Lines (one JSON object per line), gzip-compressed if you like, then pass the converted path to `--facts-file`, `--ref-file`, or `--manifest-file`.
+**How to fix it.** Export or convert the file (for example, an Excel workbook or a single JSON document) to CSV, TSV, Parquet, or JSON Lines (one JSON object per line), then pass the converted path to `--facts-file`, `--ref-file`, or `--manifest-file`. Decompress `.bz2`, `.xz` or externally compressed Parquet files first.
 
 ## Unsupported file type passed to `totals --out`
 

@@ -4,6 +4,7 @@ import os
 import sys
 
 from . import __version__
+from ._file_formats import INPUT_FORMATS
 
 STAGES = [
     ("Detect", "rules and statistics find the problem; no LLM"),
@@ -119,19 +120,22 @@ def main(argv=None):
     dm.add_argument("--open", action="store_true", help="open the generated dashboard in your browser")
     dm.add_argument("--runbooks", metavar="FOLDER", default=None,
                     help="a folder of fix procedures to show next to the incidents (try examples/runbooks)")
-    pt = sub.add_parser("patrol", help="patrol your own tables: DuckDB, CSV/Parquet files, Snowflake or dbt models")
-    src = pt.add_argument_group("DuckDB or Snowflake source")
+    pt = sub.add_parser("patrol", help="patrol your own tables: DuckDB, CSV/Parquet files, Snowflake, Postgres or dbt models")
+    src = pt.add_argument_group("DuckDB, Snowflake or Postgres source")
     src.add_argument("--db", help="DuckDB database file")
     src.add_argument("--snowflake", nargs="?", const="", metavar="CONNECTION",
                      help="read from Snowflake; optionally name a connection from ~/.snowflake/connections.toml, "
                           "otherwise SNOWFLAKE_ACCOUNT, SNOWFLAKE_USER and friends are used")
+    src.add_argument("--postgres", nargs="?", const="", metavar="ENV_VAR",
+                     help="read from Postgres; the DSN comes from DATARANGER_POSTGRES_URL, or from the "
+                          "environment variable named here, and is never a flag value")
     src.add_argument("--table", help="facts table (default report title when files are used)")
     src.add_argument("--ref-table", help="reference (customers) table")
     src.add_argument("--manifest-table", help="control totals: date, segment ('*' = total), n, amount")
     files = pt.add_argument_group("file source")
-    files.add_argument("--facts-file", help="facts as .csv, .tsv, .parquet or .jsonl/.ndjson (or .csv.gz/.tsv.gz/.jsonl.gz/.ndjson.gz)")
-    files.add_argument("--ref-file", help="reference (customers) as .csv, .tsv, .parquet or .jsonl/.ndjson (or .csv.gz/.tsv.gz/.jsonl.gz/.ndjson.gz)")
-    files.add_argument("--manifest-file", help="control totals as .csv, .tsv, .parquet or .jsonl/.ndjson (or .csv.gz/.tsv.gz/.jsonl.gz/.ndjson.gz)")
+    files.add_argument("--facts-file", help=f"facts as {INPUT_FORMATS}")
+    files.add_argument("--ref-file", help=f"reference (customers) as {INPUT_FORMATS}")
+    files.add_argument("--manifest-file", help=f"control totals as {INPUT_FORMATS}")
     dbt = pt.add_argument_group("dbt source")
     dbt.add_argument("--dbt-model", help="dbt fact model to patrol; column mapping can live in its meta.dataranger block")
     dbt.add_argument("--dbt-project-dir", default=".", help="folder with dbt_project.yml (default: current folder)")
@@ -173,7 +177,8 @@ def main(argv=None):
     pt.add_argument("--summary-md", metavar="PATH", help="also append a Markdown summary to this file (for CI job summaries)")
     pt.add_argument("--fail-on-escalate", action="store_true", help="exit with code 2 if any incident needs review")
     pt.add_argument("--notify-webhook", metavar="URL", default=None,
-                    help="post a summary to this Slack or Teams incoming webhook when an incident needs a person "
+                    help="post a summary to this Slack, Teams, Discord or Google Chat incoming webhook, or page "
+                         "PagerDuty (needs DATARANGER_PAGERDUTY_ROUTING_KEY), when an incident needs a person "
                          "(default: DATARANGER_WEBHOOK)")
     pt.add_argument("--notify-always", action="store_true",
                     help="with a webhook, also post when nothing needs a person")
@@ -181,7 +186,7 @@ def main(argv=None):
     tsrc = tt.add_argument_group("source (the raw or landing table the facts are loaded from)")
     tsrc.add_argument("--db", help="DuckDB database file")
     tsrc.add_argument("--table", help="source table in the DuckDB database")
-    tsrc.add_argument("--facts-file", help="source as .csv, .tsv, .parquet or .jsonl/.ndjson (or .csv.gz/.tsv.gz/.jsonl.gz/.ndjson.gz)")
+    tsrc.add_argument("--facts-file", help=f"source as {INPUT_FORMATS}")
     tt.add_argument("--date", default="txn_date", help="partition date column (default: txn_date)")
     tt.add_argument("--segment", default="channel", help="segment column, such as channel (default: channel)")
     tt.add_argument("--amount", default="amount", help="amount column (default: amount)")
@@ -383,12 +388,13 @@ def main(argv=None):
         table_given = [args.table, args.ref_table, args.manifest_table]
         file_given = [args.facts_file, args.ref_file, args.manifest_file]
         chosen = [name for name, on in (("--db", bool(args.db)), ("--snowflake", args.snowflake is not None),
+                                        ("--postgres", args.postgres is not None),
                                         ("--dbt-model", bool(args.dbt_model)),
                                         ("--facts-file/--ref-file/--manifest-file", any(file_given))) if on]
         if len(chosen) > 1:
             parser.error(f"patrol: use one source, not both: {' and '.join(chosen)}")
         if not chosen:
-            parser.error("patrol: give --db or --snowflake with --table/--ref-table/--manifest-table, "
+            parser.error("patrol: give --db, --snowflake or --postgres with --table/--ref-table/--manifest-table, "
                          "or --facts-file/--ref-file/--manifest-file, or --dbt-model")
         given = {"key": args.key, "reference": args.reference, "date": args.date, "segment": args.segment,
                  "category": args.category, "amount": args.amount, "ref_key": args.ref_key}
@@ -406,7 +412,8 @@ def main(argv=None):
                     dbt_lateness = model_settings(find_node(load_manifest(args.dbt_project_dir), args.dbt_model)).get("lateness_days")
                 except ValueError:
                     dbt_lateness = None
-                if not args.skip_metadata_check:
+                # no metadata reader for Postgres: the check is skipped, and the docs say so
+                if not args.skip_metadata_check and args.postgres is None:
                     from . import metadata as metamod
                     from .connectors.dbt import metadata_nodes
                     try:
@@ -414,8 +421,8 @@ def main(argv=None):
                                                                        ref_model=args.dbt_ref_model))
                     except ValueError:
                         meta_report = None
-            elif args.snowflake is not None or args.db:
-                source = "--db" if args.db else "--snowflake"
+            elif args.snowflake is not None or args.db or args.postgres is not None:
+                source = "--db" if args.db else "--postgres" if args.postgres is not None else "--snowflake"
                 missing = [n for n, v in zip(("--table", "--ref-table", "--manifest-table"), table_given) if not v]
                 if missing:
                     parser.error(f"patrol: missing {', '.join(missing)} for the {source} source")
@@ -424,11 +431,16 @@ def main(argv=None):
                     facts, refs, man = from_duckdb(args.db, args.table, args.ref_table, args.manifest_table,
                                                    args.days, mp.date)
                     facts, man = sql.filter_days(facts, man, mp, args.days)
+                elif args.postgres is not None:
+                    from .connectors.postgres import from_postgres
+                    facts, refs, man = from_postgres(args.table, args.ref_table, args.manifest_table, mp,
+                                                     days=args.days, dsn_env=args.postgres or None)
                 else:
                     from .connectors.snowflake import from_snowflake
                     facts, refs, man = from_snowflake(args.table, args.ref_table, args.manifest_table, mp,
                                                       days=args.days, connection=args.snowflake or None)
-                if not args.skip_metadata_check:
+                # no metadata reader for Postgres: the check is skipped, and the docs say so
+                if not args.skip_metadata_check and args.postgres is None:
                     from . import metadata as metamod
                     try:
                         tables = [t for t in (args.table, args.ref_table) if t]

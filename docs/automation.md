@@ -17,7 +17,7 @@ To run it on a schedule, see the [GitHub Actions example](https://github.com/aks
 Run a patrol in CI, after a load or on a schedule. The action writes the result to the job summary, uploads the report, and fails the job when an incident needs a person.
 
 ```yaml
-- uses: akshaysharma1088/dataranger@v0.9.3
+- uses: akshaysharma1088/dataranger@v0.9.4
   with:
     snowflake: "true"
     table: ANALYTICS.GOLD.PAYMENTS
@@ -37,7 +37,7 @@ Run a patrol in CI, after a load or on a schedule. The action writes the result 
 After `dbt build`, one line is enough when the mapping is in the model's `meta` block:
 
 ```yaml
-- uses: akshaysharma1088/dataranger@v0.9.3
+- uses: akshaysharma1088/dataranger@v0.9.4
   with:
     dbt-model: fct_payments
 ```
@@ -66,3 +66,22 @@ Supported incoming webhooks (detected automatically from the URL host):
 - **Microsoft Teams Workflows** (`.logic.azure.com`, `.powerplatform.com`; sent as an Adaptive Card)
 - **Discord** (`discord.com`, `discordapp.com`; sent as `{"content": ...}`, cut at 2,000 characters)
 - **Google Chat** (`chat.googleapis.com`; sent as `{"text": ...}` with plain-line formatting instead of Markdown tables, cut at 4,096 characters)
+- **PagerDuty** (`events.pagerduty.com`, `events.eu.pagerduty.com`; sent as an Events API v2 trigger event, see below)
+
+### PagerDuty
+
+To page the on-call person instead of posting to chat:
+
+1. In PagerDuty, open the service that should receive the page, add an **Events API v2** integration and copy its **Integration Key** (the routing key).
+2. Put the key in the environment as `DATARANGER_PAGERDUTY_ROUTING_KEY`, from your scheduler's or CI's secret store, and point the webhook at PagerDuty's Events API:
+
+```bash
+export DATARANGER_PAGERDUTY_ROUTING_KEY=...   # from a secret store, not the command line
+dataranger patrol ... --notify-webhook https://events.pagerduty.com/v2/enqueue
+```
+
+For an account in PagerDuty's EU region use `https://events.eu.pagerduty.com/v2/enqueue`.
+
+The page is a `trigger` event. Its summary names the table, counts the incidents and lists the partitions that need a person, cut at a partition to fit PagerDuty's 1,024-character limit with a count of what was left out. The full patrol summary is in the event's details. The source is the table name and the severity is `error`. Every event for a table carries the same `dedup_key`, `dataranger:<table>`, so a patrol that runs on a schedule updates the one open alert for that table instead of paging again on every run; once the alert is resolved, the next patrol that finds a problem opens a new one. With `--notify-always`, a patrol where nothing needs a person also sends an event, with severity `info`: route `info` events away from paging rules, or leave `--notify-always` off for PagerDuty.
+
+If `DATARANGER_PAGERDUTY_ROUTING_KEY` is not set, nothing is sent and the patrol prints a note to stderr; the exit code does not change. DataRanger never prints the routing key.

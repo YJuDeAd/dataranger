@@ -51,4 +51,4 @@ docker run --rm -i ghcr.io/akshaysharma1088/dataranger:latest
 
 Runs DataRanger as the same MCP server over stdio, for hosts that run tools in a container rather
 than a local Python environment. Pin a version instead of `latest` with
-`ghcr.io/akshaysharma1088/dataranger:v0.9.3`, and so on for any tagged release.
+`ghcr.io/akshaysharma1088/dataranger:v0.9.4`, and so on for any tagged release.

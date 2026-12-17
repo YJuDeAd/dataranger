@@ -2,11 +2,19 @@
 
 ## Unreleased
 
-- **`totals --out` writes JSON Lines** (#210). Name the output `.jsonl` or `.ndjson` to get one JSON object per line, with the same columns as the CSV output, including the ones `--key`, `--extras` and `--distinct` add. `patrol --manifest-file` and `--compare-to` read it back with dates as dates.
+## 0.9.4 (2026-12-17)
 
-- **`patrol --open`** (#188). Open the dashboard in your browser after the patrol writes the report.
+Two new places DataRanger can work: it reads a Postgres database directly, and it can page PagerDuty when an incident needs a person. All nine changes below came from contributors outside the project. The engine is the same as 0.9.3: upgrading changes nothing about how a patrol detects, fixes or escalates.
 
-- **DuckDB scale benchmark suite and Cost and scale documentation** (#89, #199). `benchmarks/scale/` adds a reproducible DuckDB scale benchmark (table-size scaling, broken-day scaling, and `--days` pruning across 3-repeat isolated subprocesses), and the `README.md` **Cost and scale** section documents measured medians and what `patrol` pushes down today.
+- **Read from Postgres with `patrol --postgres`** (#196, #217, contributed by @devsoniclk). Install `dataranger[postgres]`, put the connection string in `DATARANGER_POSTGRES_URL` and patrol the tables where they are. The session is read-only, `--days` is pushed into the queries, and the connection string comes from an environment variable, never from a flag, so a password does not land in shell history or a job log. A password in a URL or a keyword/value connection string is scrubbed from errors. See `docs/postgres.md`.
+- **`patrol --postgres` scrubs a password given as a URL query parameter** (#220, #221, contributed by @Abdulrhman-yaghi). A DSN such as `postgresql://user@host:5432/dbname?password=...` keeps its password out of connection and query errors, in its percent-encoded and decoded forms, as a password before the `@` already did.
+- **Page PagerDuty when an incident needs a person** (#190, #222, contributed by @Abdulrhman-yaghi). Point `--notify-webhook` (or `DATARANGER_WEBHOOK`) at `https://events.pagerduty.com/v2/enqueue` and set `DATARANGER_PAGERDUTY_ROUTING_KEY` to send an Events API v2 trigger event whose summary names the table, counts the incidents and lists the partitions that need a person, cut to PagerDuty's 1,024-character limit. Its `dedup_key` is `dataranger:<table>`, so repeat runs update the one open alert instead of paging again. Without the key, nothing is sent, a note goes to stderr and the exit code stays as it is. The key is never printed. See the PagerDuty section of `docs/automation.md`.
+- **Read gzip-compressed files** (#189, #206, contributed by @Wareeday). `patrol` and `totals` read `.csv.gz`, `.tsv.gz` and `.jsonl.gz` exports without unpacking them first.
+- **Read Zstandard-compressed files** (#209, #218, contributed by @exitliqllm). The same for `.csv.zst`, `.tsv.zst` and `.jsonl.zst`. Other compression formats are refused with a message that lists what is supported.
+- **`totals --out` writes JSON Lines** (#210, #215, contributed by @Moaz-Khur). Name the output `.jsonl` or `.ndjson` to get one JSON object per line, with the same columns as the CSV output, including the ones `--key`, `--extras` and `--distinct` add. `patrol --manifest-file` and `--compare-to` read it back with dates as dates.
+- **`patrol --open`** (#188, #204, contributed by @KingEmma7). Open the dashboard in your browser after the patrol writes the report.
+- **DuckDB scale benchmark suite and Cost and scale documentation** (#89, #199, contributed by @YJuDeAd). `benchmarks/scale/` adds a reproducible DuckDB scale benchmark (table-size scaling, broken-day scaling, and `--days` pruning across 3-repeat isolated subprocesses), and the `README.md` **Cost and scale** section documents measured medians and what `patrol` pushes down today.
+- **Windows setup notes** (#195, #207, contributed by @YJuDeAd). PowerShell commands in Getting started, and a troubleshooting entry for the `running scripts is disabled on this system` error.
 
 ## 0.9.3 (2026-12-13)
 

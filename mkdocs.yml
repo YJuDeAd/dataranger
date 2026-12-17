@@ -50,6 +50,7 @@ nav:
   - Reference: reference.md
   - Integrations:
       - Snowflake: snowflake.md
+      - Postgres: postgres.md
       - dbt: dbt.md
       - Airflow and GitHub Actions: automation.md
       - Existing monitoring tools: existing-monitoring.md

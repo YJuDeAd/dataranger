@@ -338,3 +338,64 @@ def test_bare_gz_is_refused_with_supported_types(tmp_path):
         from_files(str(bad), str(bad), str(bad))
     with pytest.raises(ValueError, match=r"\.csv\.gz"):
         build(facts_file=str(bad))
+
+
+@pytest.mark.parametrize(("ext", "options"), [
+    ("csv", "format csv"),
+    ("tsv", r"format csv, delimiter '\t'"),
+    ("jsonl", "format json"),
+    ("ndjson", "format json"),
+])
+def test_zstd_files_read_like_uncompressed(tmp_path, capsys, ext, options):
+    import json
+
+    import duckdb
+    import pandas as pd
+
+    from dataranger.totals import _literal
+
+    source = _patrol_files(tmp_path, planted=True)
+
+    def run_case(folder, suffix, compression):
+        folder.mkdir()
+        args = source.copy()
+        with duckdb.connect() as con:
+            for flag in ("--facts-file", "--ref-file", "--manifest-file"):
+                i = args.index(flag) + 1
+                dst = str(folder / f"{flag[2:]}.{ext}{suffix}")
+                con.execute(f"copy (select * from read_csv_auto(?)) to {_literal(dst)} "
+                            f"({options}, compression {compression})", [source[i]])
+                args[i] = dst
+
+        args[args.index("--out") + 1] = str(folder)
+        assert main(["patrol", *args, "--json"]) == 0
+        summary = json.loads(capsys.readouterr().out)
+        del summary["report"]  # Each run writes its own dashboard.
+        facts = args[args.index("--facts-file") + 1]
+        assert main(["totals", "--facts-file", facts, "--out", str(folder / "totals.csv")]) == 0
+        capsys.readouterr()
+        return summary
+
+    plain, compressed = tmp_path / "plain", tmp_path / "compressed"
+    expected = run_case(plain, "", "uncompressed")
+    assert expected["incidents"] == 1
+    assert run_case(compressed, ".zst", "zstd") == expected
+    for name in ("incidents.csv", "fixed_version.csv", "totals.csv"):
+        assert (compressed / name).read_bytes() == (plain / name).read_bytes()
+    days = pd.read_csv(compressed / "totals.csv").query("channel == '*'")
+    assert days["n"].tolist() == [2, 2]
+    assert days["amount"].tolist() == [30.0, 30.0]
+
+
+@pytest.mark.parametrize("name", ["data.zst", "facts.parquet.zst", "facts.csv.bz2", "facts.csv.xz"])
+def test_unsupported_compression_lists_supported_types(tmp_path, name):
+    from dataranger.patrol import from_files
+    from dataranger.totals import build
+
+    bad = tmp_path / name
+    bad.touch()
+    message = r"unsupported file type.*\.csv\.gz.*\.csv\.zst.*\.ndjson\.zst"
+    with pytest.raises(ValueError, match=message):
+        from_files(str(bad), str(bad), str(bad))
+    with pytest.raises(ValueError, match=message):
+        build(facts_file=str(bad))

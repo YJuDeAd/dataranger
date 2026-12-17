@@ -79,6 +79,8 @@ dataranger patrol \
 
 With `--quiet`, clean patrols print nothing to stdout and send no webhook message unless you also pass `--notify-always`.
 
+To page your on-call rotation instead, point `--notify-webhook` at PagerDuty's Events API and set `DATARANGER_PAGERDUTY_ROUTING_KEY`; see [PagerDuty](automation.md#pagerduty).
+
 ## Worked examples
 
 ### 1. After a `dbt test` failure

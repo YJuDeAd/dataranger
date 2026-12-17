@@ -254,21 +254,35 @@ def _quoted_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def _read_filtered(
+def _is_pushdown_date_type(col_type: str) -> bool:
+    t = col_type.upper()
+    return t in ("DATE", "TIMESTAMP", "TIMESTAMPTZ") or t.startswith(("TIMESTAMP ", "TIMESTAMP_"))
+
+
+def _can_pushdown(
+    con: duckdb.DuckDBPyConnection,
+    sources: list[tuple[str, list]],
+    date_col: str,
+) -> bool:
+    """True only when every source has *date_col* with a native DATE or TIMESTAMP type."""
+    for source_sql, params in sources:
+        desc = con.execute(f"select * from {source_sql} limit 0", params).description
+        cols = {d[0]: str(d[1]).upper() for d in desc}
+        col_type = cols.get(date_col)
+        if col_type is None or not _is_pushdown_date_type(col_type):
+            return False
+    return True
+
+
+def _read_source(
     con: duckdb.DuckDBPyConnection,
     source_sql: str,
     params: list,
     date_col: str,
     since: date | None,
 ) -> pd.DataFrame:
-    """Read *source_sql*, pushing a ``date_col >= since`` filter into DuckDB when *date_col* exists."""
     if since is not None:
-        desc = con.execute(f"select * from {source_sql} limit 0", params).description
-        cols = {d[0]: str(d[1]).upper() for d in desc}
-        if date_col in cols:
-            quoted_col = _quoted_ident(date_col)
-            expr = f"try_cast({quoted_col} as date)" if cols[date_col] in ("VARCHAR", "TEXT", "STRING") else quoted_col
-            return con.execute(f"select * from {source_sql} where {expr} >= ?", [*params, since]).df()
+        return con.execute(f"select * from {source_sql} where {_quoted_ident(date_col)} >= ?", [*params, since]).df()
     return con.execute(f"select * from {source_sql}", params).df()
 
 
@@ -284,10 +298,12 @@ def from_duckdb(
     since = sql.cutoff(days, today)
     con = duckdb.connect(db, read_only=True)
     try:
+        facts_sql, man_sql = _quoted(table), _quoted(manifest_table)
+        push = since if (since is not None and _can_pushdown(con, [(facts_sql, []), (man_sql, [])], date_col)) else None
         return (
-            _read_filtered(con, _quoted(table), [], date_col, since),
+            _read_source(con, facts_sql, [], date_col, push),
             con.execute(f"select * from {_quoted(ref_table)}").df(),
-            _read_filtered(con, _quoted(manifest_table), [], date_col, since),
+            _read_source(con, man_sql, [], date_col, push),
         )
     finally:
         con.close()
@@ -330,10 +346,16 @@ def from_files(
     since = sql.cutoff(days, today)
     con = duckdb.connect()
     try:
-        def one(path: str, apply_cutoff: bool) -> pd.DataFrame:
-            source_sql = f"{_reader_for(path)}(?)"
-            return _read_filtered(con, source_sql, [path], date_col, since if apply_cutoff else None)
-
-        return one(facts, True), one(refs, False), one(manifest, True)
+        facts_sql, refs_sql, man_sql = (f"{_reader_for(p)}(?)" for p in (facts, refs, manifest))
+        push = (
+            since
+            if (since is not None and _can_pushdown(con, [(facts_sql, [facts]), (man_sql, [manifest])], date_col))
+            else None
+        )
+        return (
+            _read_source(con, facts_sql, [facts], date_col, push),
+            con.execute(f"select * from {refs_sql}", [refs]).df(),
+            _read_source(con, man_sql, [manifest], date_col, push),
+        )
     finally:
         con.close()

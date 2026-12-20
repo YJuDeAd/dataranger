@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import os
 
+from datetime import date as _date
+
 import pandas as pd
 
 from . import sql
+
+TOTAL = "*"
 
 # Environment variable -> connector argument. The same names the Snowflake CLI and dbt examples use.
 ENV = {
@@ -102,3 +106,58 @@ def from_snowflake(table: str, ref_table: str, manifest_table: str, mapping, day
     """
     queries = sql.build_queries(table, ref_table, manifest_table, mapping, days)  # refuses bad names before connecting
     return sql.normalize(*run_queries(queries, connection, params, opener), mapping)
+
+
+def build_totals_query(table: str, date: str = "txn_date", segment: str = "channel",
+                       amount: str = "amount", days: int | None = None,
+                       today: _date | None = None) -> str:
+    """Build a single pushed-down aggregate SELECT for control totals in Snowflake."""
+    rel = sql.relation(table, "source table")
+    d = sql.column(date, "date column")
+    s = sql.column(segment, "segment column")
+    a = sql.column(amount, "amount column")
+    since = sql.cutoff(days, today)
+    where = f" where {d} >= '{since.isoformat()}'::date" if since else ""
+    return (
+        f"select cast({d} as date) as {d}, "
+        f"case when grouping({s}) = 1 then '{TOTAL}' else cast({s} as varchar) end as {s}, "
+        f"count(*) as n, "
+        f"sum({a}) as amount, "
+        f"grouping({s}) as _dr_is_total, "
+        f"sum(case when {d} is null then 1 else 0 end) as _dr_undated, "
+        f"sum(case when cast({s} as varchar) = '{TOTAL}' then 1 else 0 end) as _dr_star "
+        f"from {rel}{where} "
+        f"group by grouping sets ((cast({d} as date)), (cast({d} as date), {s})) "
+        f"having grouping({s}) = 1 or {s} is not null "
+        f"order by 1, grouping({s}) desc, 2"
+    )
+
+
+def _normalize_totals(df: pd.DataFrame, date: str, segment: str) -> pd.DataFrame:
+    df = sql._match_case(df, [date, segment, "n", "amount", "_dr_is_total", "_dr_undated", "_dr_star"])
+    whole_day = df[pd.to_numeric(df["_dr_is_total"], errors="coerce").eq(1)] if len(df) else df
+    undated = int(pd.to_numeric(whole_day["_dr_undated"], errors="coerce").fillna(0).sum()) if len(whole_day) else 0
+    if undated:
+        raise ValueError(f"{undated} row(s) have no {date}, so they can't be counted toward a day")
+    star = int(pd.to_numeric(whole_day["_dr_star"], errors="coerce").fillna(0).sum()) if len(whole_day) else 0
+    if star:
+        raise ValueError(f"{star} row(s) have {segment} {TOTAL!r}, which the control totals use for the whole day")
+    out = df[[date, segment, "n", "amount"]].copy()
+    out[date] = pd.to_datetime(out[date]).dt.date
+    out["n"] = pd.to_numeric(out["n"], errors="coerce").astype("int64")
+    out["amount"] = pd.to_numeric(out["amount"], errors="coerce").astype(float)
+    return out
+
+
+def totals_from_snowflake(table: str, date: str = "txn_date", segment: str = "channel",
+                          amount: str = "amount", days: int | None = None,
+                          connection: str | None = None, params: dict | None = None,
+                          opener=None, today: _date | None = None) -> pd.DataFrame:
+    """Compute control totals in Snowflake with a single pushed-down aggregate SELECT.
+
+    No raw rows are fetched to the client. Raises ValueError for rows with no date or with
+    ``'*'`` as a segment value, matching the DuckDB/file path in `dataranger.totals`.
+    """
+    query = build_totals_query(table, date, segment, amount, days, today)
+    (df,) = run_queries((query,), connection, params, opener)
+    return _normalize_totals(df, date, segment)

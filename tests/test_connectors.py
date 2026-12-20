@@ -598,3 +598,82 @@ def test_snowflake_reads_optional_control_measures_and_escalates_a_swap():
     swapped = {i.partition for i in case.issues if i.kind == "swapped_amounts" and i.detail.get("rows_affected")}
     decisions = {str(r["partition"]): r["decision"] for r in res.incidents}
     assert sum(decisions.get(p) == "escalate" for p in swapped) >= 3  # the rest have stale control totals
+
+
+def test_snowflake_totals_emits_single_aggregate_select():
+    query = sf.build_totals_query('ANALYTICS.GOLD."payments"', date="booked_at", segment="channel",
+                                  amount="value", days=10, today=date(2026, 11, 12))
+    assert query.lower().startswith("select ")
+    assert 'from ANALYTICS.GOLD."payments"' in query
+    assert "where booked_at >= '2026-11-03'::date" in query
+    assert "group by grouping sets ((cast(booked_at as date)), (cast(booked_at as date), channel))" in query
+    assert "count(*) as n" in query and "sum(value) as amount" in query
+    assert "grouping(channel) as _dr_is_total" in query
+    for bad_table in ["a; drop table x", "a..b", ""]:
+        with pytest.raises(ValueError, match="not valid"):
+            sf.build_totals_query(bad_table)
+    with pytest.raises(ValueError, match="not valid"):
+        sf.build_totals_query("GOLD.PAYMENTS", date="booked_at; drop table x")
+    with pytest.raises(ValueError, match="days must be 1 or more"):
+        sf.build_totals_query("GOLD.PAYMENTS", days=0)
+
+
+def test_cli_totals_snowflake_reuses_connect_and_writes_csv(case, tmp_path, monkeypatch, capsys):
+    import pandas as pd
+    from dataranger.totals import control_totals
+
+    fake = FakeSnowflake(case)
+    seen = {}
+    monkeypatch.setattr(sf, "connect", lambda connection, params=None: seen.update(connection=connection) or fake)
+    out = tmp_path / "totals.csv"
+    rc = main(["totals", "--snowflake", "prod", "--table", "GOLD.PAYMENTS", "--out", str(out)])
+    assert rc == 0
+    assert seen == {"connection": "prod"}
+    assert fake.closed
+    assert len(fake.queries) == 1 and fake.queries[0].lower().startswith("select ")
+    assert "group by grouping sets" in fake.queries[0].lower()
+    assert "control-total rows" in capsys.readouterr().out
+
+    written = pd.read_csv(out)
+    written["txn_date"] = pd.to_datetime(written["txn_date"]).dt.date
+    con = duckdb.connect()
+    con.register("src", case.warehouse["transactions"])
+    expected_df = control_totals(con, "src", "txn_date", "channel", "amount")
+    con.close()
+    pd.testing.assert_frame_equal(written, expected_df, check_dtype=False)
+
+
+def test_snowflake_totals_days_filter(case):
+    fake = FakeSnowflake(case)
+    full = sf.totals_from_snowflake("GOLD.PAYMENTS", opener=lambda c, p: fake)
+    recent = sf.totals_from_snowflake("GOLD.PAYMENTS", days=10, opener=lambda c, p: fake)
+    first = date.today() - timedelta(days=9)
+    assert len(recent) < len(full)
+    assert min(recent["txn_date"]) >= first
+    assert f"where txn_date >= '{first.isoformat()}'::date" in fake.queries[-1]
+
+
+@pytest.mark.parametrize("rows, message", [
+    ([(None, "card", 1.0)], "1 row(s) have no txn_date, so they can't be counted toward a day"),
+    ([("2026-11-01", "*", 1.0)], "1 row(s) have channel '*', which the control totals use for the whole day"),
+])
+def test_snowflake_totals_refuses_undated_and_star_rows(case, rows, message):
+    fake = FakeSnowflake(case)
+    fake.con.execute("create schema RAW")
+    fake.con.execute('create table RAW.PAYMENTS ("TXN_DATE" date, "CHANNEL" varchar, "AMOUNT" decimal(18,2))')
+    fake.con.executemany("insert into RAW.PAYMENTS values (?, ?, ?)", rows)
+    with pytest.raises(ValueError) as exc:
+        sf.totals_from_snowflake("RAW.PAYMENTS", opener=lambda c, p: fake)
+    assert str(exc.value) == message
+    assert fake.closed
+    assert len(fake.queries) == 1
+
+
+def test_cli_totals_snowflake_argument_errors(tmp_path):
+    with pytest.raises(SystemExit):
+        main(["totals", "--snowflake", "--out", str(tmp_path / "t.csv")])
+    with pytest.raises(SystemExit):
+        main(["totals", "--snowflake", "--table", "GOLD.PAYMENTS", "--out-table", "OPS.TOTALS"])
+    with pytest.raises(SystemExit):
+        main(["totals", "--snowflake", "--table", "GOLD.PAYMENTS", "--out", str(tmp_path / "t.csv"),
+              "--key", "txn_id"])

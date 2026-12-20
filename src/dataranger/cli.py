@@ -198,12 +198,16 @@ def build_parser() -> argparse.ArgumentParser:
     tt = sub.add_parser("totals", help="build control totals for patrol from the raw table, or from a trailer")
     tsrc = tt.add_argument_group("source (the raw or landing table the facts are loaded from)")
     tsrc.add_argument("--db", help="DuckDB database file")
-    tsrc.add_argument("--table", help="source table in the DuckDB database")
+    tsrc.add_argument("--snowflake", nargs="?", const="", metavar="CONNECTION",
+                      help="read from Snowflake; optionally name a connection from ~/.snowflake/connections.toml, "
+                           "otherwise SNOWFLAKE_ACCOUNT, SNOWFLAKE_USER and friends are used")
+    tsrc.add_argument("--table", help="source table in the DuckDB or Snowflake database")
     tsrc.add_argument("--facts-file", help=f"source as {INPUT_FORMATS}")
     tsrc.add_argument("--sheet", help="worksheet to read from an .xlsx workbook (default: the first sheet)")
     tt.add_argument("--date", default="txn_date", help="partition date column (default: txn_date)")
     tt.add_argument("--segment", default="channel", help="segment column, such as channel (default: channel)")
     tt.add_argument("--amount", default="amount", help="amount column (default: amount)")
+    tt.add_argument("--days", type=int, default=None, help="compute totals only for the last N days (for --snowflake)")
     tt.add_argument("--key", help="primary key column; adds a hash total to each day so errors that cancel in the "
                                   "sums are still caught (patrol picks it up from the totals)")
     tt.add_argument("--extras", metavar="LIST", help="more control measures on each whole-day row, comma-separated: "
@@ -300,8 +304,8 @@ def main(argv=None):
 
             from .totals import TrailerFormat, _parse_field_spec, compare_trailer_to_computed, \
                 control_totals_from_trailers, read_totals_file
-            if args.db or args.table or args.facts_file:
-                parser.error("totals: --from-trailer is its own source; don't also give --db/--table or --facts-file")
+            if args.db or args.snowflake is not None or args.table or args.facts_file:
+                parser.error("totals: --from-trailer is its own source; don't also give --db/--table, --snowflake or --facts-file")
             if args.extras or args.distinct:
                 parser.error("totals: --extras and --distinct are for totals built from a table or file, not --from-trailer")
             if args.trailer_date and args.trailer_date_pattern:
@@ -350,16 +354,21 @@ def main(argv=None):
             parser.error(f"totals: --extras {', '.join(unknown)}: expected {' or '.join(EXTRAS)}")
         if "hash_total" in extras and not args.key:
             parser.error("totals: --extras hash_total needs --key, the primary key column to hash")
-        if bool(args.db) == bool(args.facts_file):
-            parser.error("totals: give --db with --table, or --facts-file, or --from-trailer")
-        if args.db and not args.table:
-            parser.error("totals: --db needs --table")
-        if args.table and not args.db:
-            parser.error("totals: --table needs --db; for a file use --facts-file")
+        sources = [name for name, on in (("--db", bool(args.db)),
+                                         ("--snowflake", args.snowflake is not None),
+                                         ("--facts-file", bool(args.facts_file))) if on]
+        if len(sources) != 1:
+            parser.error("totals: give --db with --table, or --facts-file, or --snowflake with --table, or --from-trailer")
+        if (args.db or args.snowflake is not None) and not args.table:
+            parser.error(f"totals: {'--db' if args.db else '--snowflake'} needs --table")
+        if args.table and not (args.db or args.snowflake is not None):
+            parser.error("totals: --table needs --db or --snowflake; for a file use --facts-file")
         if bool(args.out) == bool(args.out_table):
             parser.error("totals: give --out PATH or --out-table NAME")
         if args.out_table and not args.db:
-            parser.error("totals: --out-table writes to the --db database; with --facts-file use --out")
+            parser.error("totals: --out-table writes to the --db database; with --facts-file or --snowflake use --out")
+        if args.snowflake is not None and (args.key or extras or args.distinct):
+            parser.error("totals: --key, --extras and --distinct are not yet supported with --snowflake")
         try:
             if args.out:
                 check_output_path(args.out)
@@ -367,7 +376,8 @@ def main(argv=None):
                     parser.error("totals: --out is the --facts-file; write the totals to another file")
             totals = build(db=args.db, table=args.table, facts_file=args.facts_file,
                            date=args.date, segment=args.segment, amount=args.amount, key=args.key,
-                           min_max="min_max" in extras, distinct=args.distinct, sheet=args.sheet)
+                           min_max="min_max" in extras, distinct=args.distinct, sheet=args.sheet,
+                           snowflake=args.snowflake, days=args.days)
             if args.out:
                 write_file(args.out, totals)
             else:

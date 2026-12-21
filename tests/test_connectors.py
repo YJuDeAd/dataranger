@@ -677,3 +677,31 @@ def test_cli_totals_snowflake_argument_errors(tmp_path):
     with pytest.raises(SystemExit):
         main(["totals", "--snowflake", "--table", "GOLD.PAYMENTS", "--out", str(tmp_path / "t.csv"),
               "--key", "txn_id"])
+
+
+@pytest.mark.parametrize("argv", [
+    ["--db", "w.duckdb", "--table", "raw.payments", "--days", "7"],
+    ["--facts-file", "raw.csv", "--days", "7"],
+    ["--from-trailer", "raw.csv", "--trailer-date", "2026-11-01", "--days", "7"],
+])
+def test_cli_totals_rejects_days_without_snowflake(argv, tmp_path, capsys):
+    with pytest.raises(SystemExit) as e:
+        main(["totals", *argv, "--out", str(tmp_path / "t.csv")])
+    assert e.value.code == 2
+    assert "--days is only supported with --snowflake" in capsys.readouterr().err
+
+
+def test_totals_build_rejects_days_without_snowflake():
+    from dataranger.totals import build
+
+    with pytest.raises(ValueError, match="--days is only supported with --snowflake"):
+        build(facts_file="raw.csv", days=7)
+
+
+def test_cli_totals_snowflake_accepts_days(case, tmp_path, monkeypatch):
+    fake = FakeSnowflake(case)
+    monkeypatch.setattr(sf, "connect", lambda connection, params=None: fake)
+    out = tmp_path / "totals.csv"
+    assert main(["totals", "--snowflake", "prod", "--table", "GOLD.PAYMENTS", "--days", "10", "--out", str(out)]) == 0
+    first = date.today() - timedelta(days=9)
+    assert f"where txn_date >= '{first.isoformat()}'::date" in fake.queries[0]

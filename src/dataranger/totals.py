@@ -324,6 +324,8 @@ def build(*, db: str | None = None, table: str | None = None, facts_file: str | 
         from .connectors.snowflake import totals_from_snowflake
         return totals_from_snowflake(table, date=date, segment=segment, amount=amount,
                                      days=days, connection=snowflake or None)
+    if days is not None:
+        raise ValueError("--days is only supported with --snowflake")
     con = duckdb.connect(db, read_only=True) if db else duckdb.connect()
     try:
         return control_totals(con, _relation(con, table if db else None, facts_file, sheet), date, segment, amount,

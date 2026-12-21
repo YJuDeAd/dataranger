@@ -308,6 +308,8 @@ def main(argv=None):
                 parser.error("totals: --from-trailer is its own source; don't also give --db/--table, --snowflake or --facts-file")
             if args.extras or args.distinct:
                 parser.error("totals: --extras and --distinct are for totals built from a table or file, not --from-trailer")
+            if args.days is not None:
+                parser.error("totals: --days is only supported with --snowflake")
             if args.trailer_date and args.trailer_date_pattern:
                 parser.error("totals: give --trailer-date or --trailer-date-pattern, not both")
             if not args.trailer_date and not args.trailer_date_pattern:
@@ -369,6 +371,8 @@ def main(argv=None):
             parser.error("totals: --out-table writes to the --db database; with --facts-file or --snowflake use --out")
         if args.snowflake is not None and (args.key or extras or args.distinct):
             parser.error("totals: --key, --extras and --distinct are not yet supported with --snowflake")
+        if args.days is not None and args.snowflake is None:
+            parser.error("totals: --days is only supported with --snowflake")
         try:
             if args.out:
                 check_output_path(args.out)
